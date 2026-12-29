@@ -81,9 +81,18 @@ class QUICNetVConnection : public UnixNetVConnection,
 public:
   QUICNetVConnection();
   ~QUICNetVConnection();
+
+  /** Set the addresses of the connection, which has no socket of its own to ask for them.
+   *
+   * Call it before the handshake starts, since sni.yaml actions are looked up by the local port.
+   *
+   * @param[in] local The listening address and port the connection arrived on.
+   * @param[in] remote The client's address and port.
+   */
+  void set_quic_endpoints(IpEndpoint const &local, IpEndpoint const &remote);
+
 #if TS_HAS_OPENSSL_QUIC
   void                    init(SSL *ssl, QUICPacketHandler *packet_handler);
-  void                    set_quic_endpoints(IpEndpoint const &local, IpEndpoint const &remote);
   QUICConnectionErrorUPtr create_openssl_stream(uint64_t flags, QUICStreamId &new_stream_id);
 
   /** Run the TS_SSL_CLIENT_HELLO_HOOK hooks from the TLS ClientHello callback.

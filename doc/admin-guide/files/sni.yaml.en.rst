@@ -196,10 +196,6 @@ verify_client_rpk_ca                     Inbound   The PEM file containing the r
                                                    reload` takes effect for new handshakes, and a TLS session a client
                                                    authenticated under the old set cannot be resumed under the new one.
 
-                                                   When |TS| is built with quiche, a ``verify_client`` action does not reach an HTTP/3
-                                                   connection, so neither this nor ``verify_client_ca_certs`` applies there; see
-                                                   :ts:cv:`proxy.config.ssl.CA.rpk.filename` for what does.
-
                                                    Only available in builds linked against a TLS library with RFC 7250 support.
                                                    On a build without that support, setting this key is a configuration error,
                                                    since ignoring it would leave the global client CA trusted for this entry.
@@ -270,8 +266,7 @@ valid_tls_version_max_in                 Inbound   This specifies the maximum TL
                                                    1.1.0 and later and BoringSSL. Older versions of OpenSSL do not provide a hook early enough to update
                                                    the SSL object.  It is a syntax error for |TS| built against earlier versions.
 
-                                                   HTTP/3 uses TLSv1.3 only, so with OpenSSL's QUIC, HTTP/3 connections are refused if this
-                                                   excludes TLSv1_3.
+                                                   HTTP/3 uses TLSv1.3 only, so HTTP/3 connections are refused if this excludes TLSv1_3.
 
 valid_tls_versions_in                    Inbound   Deprecated. This specifies the list of TLS protocols that will be offered to user agents during
                                                    the TLS negotiation.  This replaces the global settings in
@@ -282,8 +277,7 @@ valid_tls_versions_in                    Inbound   Deprecated. This specifies th
                                                    1.1.0 and later and BoringSSL. Older versions of OpenSSL do not provide a hook early enough to update
                                                    the SSL object.  It is a syntax error for |TS| built against earlier versions.
 
-                                                   HTTP/3 uses TLSv1.3 only, so with OpenSSL's QUIC, HTTP/3 connections are refused if this
-                                                   excludes TLSv1_3.
+                                                   HTTP/3 uses TLSv1.3 only, so HTTP/3 connections are refused if this excludes TLSv1_3.
 
 client_cert                              Outbound  The file containing the client certificate to use for the outbound connection.
 

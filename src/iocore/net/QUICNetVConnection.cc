@@ -99,6 +99,15 @@ QUICNetVConnection::init(QUICVersion /* version ATS_UNUSED */, QUICConnectionId 
 }
 
 void
+QUICNetVConnection::set_quic_endpoints(IpEndpoint const &local, IpEndpoint const &remote)
+{
+  this->local_addr     = local;
+  this->got_local_addr = true;
+  this->set_remote_addr(&remote.sa);
+  this->got_remote_addr = true;
+}
+
+void
 QUICNetVConnection::free()
 {
   this->free_thread(this_ethread());
@@ -953,21 +962,20 @@ QUICNetVConnection::_verify_certificate(X509_STORE_CTX * /* ctx ATS_UNUSED */)
     eventId = TS_EVENT_SSL_VERIFY_SERVER;
     hookId  = TS_SSL_VERIFY_SERVER_HOOK;
   }
-  hook = SSLAPIHooks::instance()->get(TSSslHookInternalID(hookId));
-  if (hook != nullptr) {
+
+  // A hook rejects the certificate by reenabling with TS_EVENT_ERROR, for which reenable() clears this.
+  this->_is_cert_verified = true;
+  for (hook = SSLAPIHooks::instance()->get(TSSslHookInternalID(hookId)); hook != nullptr && this->_is_cert_verified;
+       hook = hook->next()) {
     this->_is_verifying_cert = true;
     WEAK_SCOPED_MUTEX_LOCK(lock, hook->m_cont->mutex, this_ethread());
     hook->invoke(eventId, this);
+    // According to the implementation in SSLNetVC,
+    // we can assume that reenable() is called during the event handling.
+    ink_assert(this->_is_verifying_cert == false);
   }
 
-  // According to the implementation in SSLNetVC,
-  // we can assume that reenable() is called during the event handling.
-  ink_assert(this->_is_verifying_cert == false);
-  if (this->_is_cert_verified) {
-    return 1;
-  }
-
-  return 0;
+  return this->_is_cert_verified ? 0 : 1;
 }
 
 in_port_t

@@ -638,20 +638,6 @@ TEST_CASE("An OpenSSL QUIC QUICNetVConnection attaches itself to its SSL object"
 #endif
 
 #if TS_USE_QUIC == 1 && TS_HAS_QUICHE
-// A quiche QUICNetVConnection that sets its peer address itself, as the packet handler would.
-class PeerQUICNetVConnection : public QUICNetVConnection
-{
-public:
-  void
-  set_peer(const char *ip)
-  {
-    IpEndpoint ep = make_endpoint(ip);
-
-    set_remote_addr(&ep.sa);
-    got_remote_addr = true;
-  }
-};
-
 // A real quiche QUICNetVConnection on a TLS object, without a QUIC handshake: init() only stores its arguments and binds
 // the SSL object, so this checks the attach and what SNI_IpAllow then does with the connection.
 TEST_CASE("A quiche QUICNetVConnection attaches itself to its SSL object", "[sni][quic]")
@@ -661,7 +647,7 @@ TEST_CASE("A quiche QUICNetVConnection attaches itself to its SSL object", "[sni
   ScopedAclSubjects      subjects{IpAllow::Subject::PEER};
   std::string            allow_list{"10.1.0.0/16"};
   SNI_IpAllow            action{allow_list, server_name};
-  auto                   vc = std::make_unique<PeerQUICNetVConnection>();
+  auto                   vc = std::make_unique<QUICNetVConnection>();
   SSLObject              ssl;
   QUICConnectionId const cid = QUICConnectionId::random();
 
@@ -670,13 +656,13 @@ TEST_CASE("A quiche QUICNetVConnection attaches itself to its SSL object", "[sni
 
   SECTION("SNI_IpAllow accepts a peer in the list")
   {
-    vc->set_peer("10.1.2.3");
+    vc->set_quic_endpoints(make_endpoint("192.0.2.100"), make_endpoint("10.1.2.3"));
     CHECK(action.SNIAction(*ssl, no_context) == SSL_TLSEXT_ERR_OK);
   }
 
   SECTION("SNI_IpAllow refuses a peer outside the list")
   {
-    vc->set_peer("10.2.0.1");
+    vc->set_quic_endpoints(make_endpoint("192.0.2.100"), make_endpoint("10.2.0.1"));
     CHECK(action.SNIAction(*ssl, no_context) == SSL_TLSEXT_ERR_ALERT_FATAL);
   }
 }

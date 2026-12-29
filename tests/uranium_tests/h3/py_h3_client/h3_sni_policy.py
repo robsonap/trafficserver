@@ -101,7 +101,7 @@ async def request(args: argparse.Namespace) -> str:
         async with connect(
             "127.0.0.1", args.port, configuration=configuration, create_protocol=create_protocol, session_ticket_handler=save
         ) as connection:
-            response = await connection.request(args.server_name, RequestCase("get", b"GET", "/"))
+            response = await connection.request(args.authority or args.server_name, RequestCase("get", b"GET", "/"))
             if args.save_ticket:
                 await asyncio.wait_for(received.wait(), TICKET_TIMEOUT)
                 args.save_ticket.write_bytes(pickle.dumps(tickets[0]))
@@ -116,7 +116,8 @@ def main() -> int:
     """Parse the command line, send the request and print its outcome."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", type=int, help="UDP port of the server on 127.0.0.1")
-    parser.add_argument("server_name", help="server name to send in the handshake and the request")
+    parser.add_argument("server_name", help="server name to send in the handshake")
+    parser.add_argument("--authority", help="authority to send in the request, the server name by default")
     parser.add_argument("--certificate", type=Path, help="client certificate, with its key beside it in a .key file")
     parser.add_argument("--save-ticket", type=Path, help="file to save the server's session ticket to")
     parser.add_argument("--offer-ticket", type=Path, help="file holding a session ticket to offer")

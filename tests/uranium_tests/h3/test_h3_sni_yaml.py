@@ -28,8 +28,11 @@ SSL_DIRECTORY = TEST_DIRECTORY.parent / "tls" / "ssl"
 
 SERVED = "status=200 resumed=False"
 RESUMED = "status=200 resumed=True"
+MAPPED_BY_PORT = "status=204 resumed=False"
+FORBIDDEN = "status=403 resumed=False"
 # QUIC reports a TLS alert as 0x100 plus the alert number (RFC 9001 section 4.8).
-REFUSED_BY_ACTION = "refused error=0x150"  # internal_error
+REFUSED_BY_ACTION_OPENSSL = "refused error=0x150"  # internal_error
+REFUSED_BY_ACTION_BORINGSSL = "refused error=0x128"  # handshake_failure
 REFUSED_UNKNOWN_CA = "refused error=0x130"  # unknown_ca
 REFUSED_NO_CERTIFICATE = "refused error=0x174"  # certificate_required
 REFUSED_BY_PLUGIN = "refused error=0x150"  # internal_error
@@ -76,18 +79,29 @@ def start_ats(
     :param has_paused_hook: Load a ClientHello hook that reenables later, so OpenSSL repeats the ClientHello callback.
     :param verified_name: The only client certificate name that two VERIFY_CLIENT hooks accept, or None to load no such hook.
     """
-    if not ats_factory.has_feature("TS_HAS_OPENSSL_QUIC"):
-        pytest.skip("Requires OpenSSL's QUIC: sni.yaml actions do not reach a quiche connection")
+    if not ats_factory.has_feature("TS_USE_QUIC"):
+        pytest.skip("Requires QUIC")
+    if has_paused_hook and not ats_factory.has_feature("TS_HAS_OPENSSL_QUIC"):
+        pytest.skip("Requires OpenSSL's QUIC: a quiche connection does not wait for a ClientHello hook to reenable it")
     origin = services.origin("origin")
     origin.add_response(
         {"headers": "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"},
         {"headers": "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n", "body": "hello"},
     )
+    origin.add_response(
+        {"headers": "GET /by-port HTTP/1.1\r\nHost: example.com\r\n\r\n"},
+        {"headers": "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"},
+    )
     ats = ats_factory.create("ts", enable_tls=True, enable_quic=True, enable_cache=False)
     ats.set_startup_timeout(60)
     ats.copy_to_ssl(*(SSL_DIRECTORY / name for name in ("server.pem", "server.key", "aaa-ca.pem", "bbb-ca.pem")))
     ats.set_ssl_multicert_yaml({"ssl_multicert": [{"dest_ip": "*", "ssl_cert_name": "server.pem", "ssl_key_name": "server.key"}]})
-    ats.remap_config.add_line(f"map / http://127.0.0.1:{origin.port}/")
+    ats.remap_config.add_lines(
+        [
+            f"map / http://127.0.0.1:{origin.port}/",
+            f"map_with_recv_port https://by-port.example.com:{ats.https_port}/ http://127.0.0.1:{origin.port}/by-port",
+        ]
+    )
     ats.records.update(
         {
             "proxy.config.diags.debug.enabled": 1,
@@ -113,6 +127,7 @@ def fetch(
     ats: ATS,
     server_name: str,
     *,
+    authority: str | None = None,
     certificate: str | None = None,
     save_ticket: Path | None = None,
     offer_ticket: Path | None = None,
@@ -120,12 +135,15 @@ def fetch(
     """Send one HTTP/3 request and return the client's description of its outcome.
 
     :param ats: Running proxy.
-    :param server_name: TLS server name and request authority to send.
+    :param server_name: TLS server name to send.
+    :param authority: Request authority to send, or None for the server name.
     :param certificate: Client certificate basename in the TLS tests' directory, or None to present none.
     :param save_ticket: File to save a session ticket to.
     :param offer_ticket: File holding a session ticket to offer.
     """
     command = [sys.executable, TEST_DIRECTORY / "py_h3_client" / "h3_sni_policy.py", str(ats.https_port), server_name]
+    if authority is not None:
+        command += ["--authority", authority]
     if certificate is not None:
         command += ["--certificate", SSL_DIRECTORY / f"{certificate}.pem"]
     if save_ticket is not None:
@@ -148,15 +166,16 @@ def test_h3_sni_actions(ats_factory: ATSFactory, services: ServiceFactory, has_p
     ats = start_ats(ats_factory, services, has_paused_hook=has_paused_hook)
     # Traffic Server reports the missing client CA file, along with the errors OpenSSL queued for it.
     ats.allow_errors(r"removed-ca\.pem|SSL::\d+:error:")
+    refused_by_action = REFUSED_BY_ACTION_OPENSSL if ats_factory.has_feature("TS_HAS_OPENSSL_QUIC") else REFUSED_BY_ACTION_BORINGSSL
     cases = (
         # server name, client certificate, outcome
         ("unlisted.example.com", None, SERVED),
-        ("quic-off.example.com", None, REFUSED_BY_ACTION),
-        ("QUIC-OFF.example.com", None, REFUSED_BY_ACTION),
+        ("quic-off.example.com", None, refused_by_action),
+        ("QUIC-OFF.example.com", None, refused_by_action),
         ("allowed.example.com", None, SERVED),
-        ("denied.example.com", None, REFUSED_BY_ACTION),
-        ("tls12.example.com", None, REFUSED_BY_ACTION),
-        ("tls12-list.example.com", None, REFUSED_BY_ACTION),
+        ("denied.example.com", None, refused_by_action),
+        ("tls12.example.com", None, refused_by_action),
+        ("tls12-list.example.com", None, refused_by_action),
         ("tls12-or-later.example.com", None, SERVED),
         ("no-ticket.example.com", None, SERVED),
         ("open.example.com", None, SERVED),
@@ -164,7 +183,7 @@ def test_h3_sni_actions(ats_factory: ATSFactory, services: ServiceFactory, has_p
         ("aaa.example.com", "aaa-signed", SERVED),
         ("aaa.example.com", "bbb-signed", REFUSED_UNKNOWN_CA),
         ("bbb.example.com", "bbb-signed", SERVED),
-        ("missing-ca.example.com", "aaa-signed", REFUSED_BY_ACTION),
+        ("missing-ca.example.com", "aaa-signed", refused_by_action),
     )
     outcomes = {(name, certificate): fetch(ats, name, certificate=certificate) for name, certificate, _ in cases}
     assert outcomes == {(name, certificate): outcome for name, certificate, outcome in cases}
@@ -205,3 +224,17 @@ def test_h3_verify_client_hook(ats_factory: ATSFactory, services: ServiceFactory
     assert set(hook_calls) == {"0", "1"}, traffic_out
 
     assert fetch(ats, "bbb.example.com", certificate="bbb-signed") == REFUSED_BY_PLUGIN
+
+
+def test_h3_receiving_port(ats_factory: ATSFactory, services: ServiceFactory) -> None:
+    """The port an HTTP/3 connection arrived on selects the policy and the remap rule for its requests.
+
+    :param ats_factory: Factory for isolated Traffic Server instances.
+    :param services: Factory owning support services and their cleanup.
+    """
+    ats = start_ats(ats_factory, services)
+
+    # A request for a host that verifies its clients must not use a connection opened for another host.
+    assert fetch(ats, "open.example.com", authority="aaa.example.com") == FORBIDDEN
+    assert fetch(ats, "open.example.com", authority="unlisted.example.com") == SERVED
+    assert fetch(ats, "by-port.example.com") == MAPPED_BY_PORT
