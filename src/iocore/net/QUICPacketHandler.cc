@@ -310,6 +310,7 @@ QUICPacketHandlerIn::_recv_packet(int /* event ATS_UNUSED */, UDPPacket *udp_pac
     vc->id = net_next_connection_number();
     vc->con.move(con);
     vc->set_quic_endpoints(udp_packet->to, udp_packet->from);
+    vc->pin_client_ca_scope(server_cert->client_ca_scope);
     vc->submit_time = ink_get_hrtime();
     vc->thread      = eth;
     vc->mutex       = new_ProxyMutex();

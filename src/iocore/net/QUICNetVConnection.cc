@@ -1007,6 +1007,8 @@ QUICNetVConnection::_lookupContextByName(const std::string &servername, SSLCertC
 
   if (cc && cc->getCtx()) {
     ctx = cc->getCtx();
+    // The connection verifies its client against the CA of the context it switches to.
+    this->pin_client_ca_scope(lookup->client_ca_scope);
   }
 
   return ctx;
@@ -1023,6 +1025,8 @@ QUICNetVConnection::_lookupContextByIP(SSLCertContextType ctxType)
 
   if (cc && cc->getCtx()) {
     ctx = cc->getCtx();
+    // The connection verifies its client against the CA of the context it switches to.
+    this->pin_client_ca_scope(lookup->client_ca_scope);
   }
 
   return ctx;
